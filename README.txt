@@ -1,4 +1,5 @@
-MOWJ v3 - HOW TO GET THE APK (no Android Studio needed)
+MOWJ v4 - HOW TO GET THE APK (no Android Studio needed)
+IMPORTANT: uninstall the old Mowj app first, and upload these files to a NEW repository.
 1. Make a free account at github.com and create a new repository.
 2. "Add file > Upload files": drag in EVERYTHING from this folder, including the hidden ".github" folder. Commit.
 3. Open the "Actions" tab > "Build APK" (starts by itself) and wait ~5-8 minutes for the green check.

@@ -67,6 +67,7 @@ public final class PlayerCore {
   private AudioFocusRequest focusReq;
   private int clicks = 0;
   private float lastVol = -1f;
+  private volatile int libv = 0;
   private final Runnable clickRun = () -> {
     int n = clicks;
     clicks = 0;
@@ -117,6 +118,11 @@ public final class PlayerCore {
         }
       });
     } catch (Exception e) { /* volume sync is best-effort */ }
+    try {
+      c.getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, new ContentObserver(main) {
+        @Override public void onChange(boolean selfChange) { libv++; emit(); }
+      });
+    } catch (Exception e) { /* manual refresh still works */ }
     c.registerReceiver(new BroadcastReceiver() {
       @Override public void onReceive(Context context, Intent intent) {
         if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) pause();
@@ -397,7 +403,7 @@ public final class PlayerCore {
 
   private void loadArt(final Track t) {
     artIo.execute(() -> {
-      File f = Art.file(ctx, t.id, t.albumId, t.path, 512, false);
+      File f = Art.file(ctx, t.id, t.albumId, t.path, 512);
       final Bitmap bm = f == null ? null : BitmapFactory.decodeFile(f.getAbsolutePath());
       main.post(() -> {
         if (curId == t.id) { curArt = bm; artFor = t.id; sync(); }
@@ -447,6 +453,9 @@ public final class PlayerCore {
     try { return mp != null && prepared && mp.isPlaying(); } catch (Exception e) { return false; }
   }
   public boolean wantsPlay() { return wantPlay; }
+  /** What the play/pause button should show: really playing, or about to (track still loading). */
+  public boolean showsPlaying() { return isPlaying() || (wantPlay && mp != null && !prepared); }
+  public int libVersion() { return libv; }
   public long curId() { return curId; }
   public int qi() { return qi; }
   public int qSize() { return q.size(); }

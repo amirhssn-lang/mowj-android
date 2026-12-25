@@ -1,6 +1,5 @@
 package app.mowj.player;
 
-import android.content.ComponentCallbacks2;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -19,11 +18,15 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
   public static volatile int insTop = 0, insBottom = 0, insKb = 0;
+  public static volatile boolean visible = true;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
     registerPlugin(MediaLibraryPlugin.class);
     super.onCreate(savedInstanceState);
+    /* fallback so content never sits under the status bar, even before the first insets callback */
+    int sbId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+    if (sbId > 0 && insTop == 0) insTop = Math.round(getResources().getDimensionPixelSize(sbId) / getResources().getDisplayMetrics().density);
 
     if (getResources().getConfiguration().smallestScreenWidthDp < 600) {
       setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
@@ -66,27 +69,16 @@ public class MainActivity extends BridgeActivity {
     ViewCompat.requestApplyInsets(w.getDecorView());
   }
 
-  /* The UI is idle while music plays in the background: stop WebView timers to save CPU and battery. */
+  /* Only a flag: pausing WebView timers made the app unresponsive for seconds after returning to it. */
   @Override
   public void onPause() {
+    visible = false;
     super.onPause();
-    try { getBridge().getWebView().pauseTimers(); } catch (Exception e) { /* ignore */ }
   }
 
   @Override
   public void onResume() {
+    visible = true;
     super.onResume();
-    try { getBridge().getWebView().resumeTimers(); } catch (Exception e) { /* ignore */ }
-  }
-
-  @Override
-  public void onTrimMemory(int level) {
-    super.onTrimMemory(level);
-    if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-      try {
-        final WebView wv = getBridge().getWebView();
-        wv.post(() -> wv.evaluateJavascript("window.__trim&&window.__trim()", null));
-      } catch (Exception e) { /* ignore */ }
-    }
   }
 }

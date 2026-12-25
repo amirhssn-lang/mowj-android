@@ -38,7 +38,7 @@ public class MediaLibraryPlugin extends Plugin {
   @Override
   public void load() {
     core = PlayerCore.get(getContext());
-    core.listener = () -> notifyListeners("state", stateObj(false));
+    core.listener = () -> { if (MainActivity.visible) notifyListeners("state", stateObj(false)); };
   }
 
   private String audioAlias() {
@@ -118,36 +118,57 @@ public class MediaLibraryPlugin extends Plugin {
     });
   }
 
+  /* Capacitor's call.getLong() returns null for numbers that fit in an int, so all numbers are read this way. */
+  private static long num(PluginCall call, String key) {
+    return call.getData().optLong(key, -1L);
+  }
+
   @PluginMethod
   public void getArt(final PluginCall call) {
-    final Long sid = call.getLong("songId");
-    final int size = call.getInt("size", 256);
-    final boolean gray = call.getBoolean("gray", false);
-    final PlayerCore.Track t = sid == null ? null : core.lib.get(sid);
-    if (t == null) { call.resolve(new JSObject()); return; }
+    final long sid = num(call, "songId");
+    final int size = call.getData().optInt("size", 256);
+    final PlayerCore.Track t = core.lib.get(sid);
+    if (t == null) {
+      JSObject r = new JSObject();
+      r.put("why", "unknown song " + sid);
+      call.resolve(r);
+      return;
+    }
     ex.execute(() -> {
       JSObject r = new JSObject();
       try {
-        File f = Art.file(getContext(), t.id, t.albumId, t.path, size, gray);
-        if (f != null) {
-          String d = Art.dataUri(f);
-          if (d != null) r.put("data", d);
-        }
-      } catch (Exception e) { /* no art */ }
+        File f = Art.file(getContext(), t.id, t.albumId, t.path, size);
+        String d = f == null ? null : Art.dataUri(f);
+        if (d != null) r.put("data", d); else r.put("why", "none");
+      } catch (Throwable e) {
+        Art.lastError = "getArt: " + e;
+        r.put("why", "error");
+      }
       call.resolve(r);
     });
   }
 
   @PluginMethod
   public void getLyrics(final PluginCall call) {
-    final Long id = call.getLong("id");
-    final PlayerCore.Track t = id == null ? null : core.lib.get(id);
+    final PlayerCore.Track t = core.lib.get(num(call, "id"));
     if (t == null) { call.resolve(new JSObject()); return; }
     ex.execute(() -> {
       JSObject r = new JSObject();
       r.put("text", readLyrics(t.path));
       call.resolve(r);
     });
+  }
+
+  @PluginMethod
+  public void diag(PluginCall call) {
+    JSObject o = new JSObject();
+    o.put("sdk", Build.VERSION.SDK_INT);
+    o.put("audioPermission", getPermissionState(audioAlias()) == PermissionState.GRANTED);
+    o.put("songs", core.lib.size());
+    o.put("coversOk", Art.OK.get());
+    o.put("songsWithoutCover", Art.MISS.get());
+    o.put("lastCoverError", Art.lastError);
+    call.resolve(o);
   }
 
   private static String readLyrics(String path) {
@@ -224,7 +245,7 @@ public class MediaLibraryPlugin extends Plugin {
   private JSObject stateObj(boolean full) {
     JSObject o = new JSObject();
     o.put("cur", core.curId());
-    o.put("playing", core.isPlaying());
+    o.put("playing", core.showsPlaying());
     o.put("want", core.wantsPlay());
     o.put("qi", core.qi());
     o.put("qn", core.qSize());
@@ -234,6 +255,7 @@ public class MediaLibraryPlugin extends Plugin {
     o.put("shuffle", core.shuffle());
     o.put("repeat", core.repeat());
     o.put("vol", core.sysVolume());
+    o.put("libv", core.libVersion());
     o.put("err", core.takeErr());
     if (full) {
       JSArray a = new JSArray();
@@ -252,7 +274,7 @@ public class MediaLibraryPlugin extends Plugin {
   @PluginMethod
   public void play(PluginCall call) {
     JSArray arr = call.getArray("ids");
-    Long start = call.getLong("start");
+    long start = num(call, "start");
     boolean sh = call.getBoolean("shuffle", false);
     if (arr == null) { call.reject("ids required"); return; }
     ArrayList<Long> ids = new ArrayList<>();
@@ -263,7 +285,7 @@ public class MediaLibraryPlugin extends Plugin {
       call.reject("bad ids");
       return;
     }
-    core.play(ids, start == null ? -1L : start.longValue(), sh);
+    core.play(ids, start, sh);
     call.resolve();
   }
 
@@ -273,41 +295,39 @@ public class MediaLibraryPlugin extends Plugin {
 
   @PluginMethod
   public void seek(PluginCall call) {
-    Integer p = call.getInt("pos");
-    if (p != null) core.seek(p);
+    int pos = call.getData().optInt("pos", -1);
+    if (pos >= 0) core.seek(pos);
     call.resolve();
   }
 
   @PluginMethod
   public void jump(PluginCall call) {
-    Integer i = call.getInt("index");
-    if (i != null) core.jump(i);
+    core.jump(call.getData().optInt("index", -1));
     call.resolve();
   }
 
   @PluginMethod
   public void setShuffle(PluginCall call) {
-    core.setShuffle(call.getBoolean("on", false));
+    core.setShuffle(call.getData().optBoolean("on", false));
     call.resolve();
   }
 
   @PluginMethod
   public void setRepeat(PluginCall call) {
-    core.setRepeat(call.getInt("mode", 0));
+    core.setRepeat(call.getData().optInt("mode", 0));
     call.resolve();
   }
 
   @PluginMethod
   public void setVolume(PluginCall call) {
-    Double v = call.getDouble("v");
-    core.setSysVolume(v == null ? 1f : v.floatValue());
+    core.setSysVolume((float) call.getData().optDouble("v", 1.0));
     call.resolve();
   }
 
   @PluginMethod
   public void enqueue(PluginCall call) {
-    Long id = call.getLong("id");
-    if (id != null) core.enqueue(id.longValue(), call.getBoolean("next", false));
+    long id = num(call, "id");
+    if (id >= 0) core.enqueue(id, call.getData().optBoolean("next", false));
     call.resolve();
   }
 }
